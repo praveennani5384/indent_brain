@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pharmacy Indent Brain</title>
+    
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; margin: 20px; background: #f0f2f5; color: #333; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h1 { color: #007bff; text-align: center; }
+        h2 { margin-top: 0; color: #007bff; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        textarea { width: 100%; border: 1px solid #ccc; border-radius: 5px; padding: 10px; box-sizing: border-box; font-family: monospace; }
+        button { padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin-top: 10px; }
+        .btn-add { background: #28a745; color: white; }
+        .btn-calc { background: #007bff; color: white; width: 100%; font-size: 1.1em; }
+        .btn-del { background: #dc3545; color: white; padding: 5px 10px; font-size: 0.8em; }
+        .btn-backup { background: #6f42c1; color: white; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        .urgent { background: #ff4d4d; color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; }
+        .low { background: #ffa500; color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; }
+        .suggestion-item { padding: 12px; border-bottom: 1px solid #eee; }
+        .danger-zone { border: 2px solid #dc3545; background: #fff5f5; margin-top: 40px; }
+    </style>
+</head>
+<body>
+
+    <h1>Pharmacy Indent Brain</h1>
+
+    <div class="grid">
+        <!-- 1. ADD DATA -->
+        <div>
+            <div class="card">
+                <h2>1. Record Past Indents</h2>
+                <p><small>Paste old lists here. Format: <b>Name Quantity</b></small></p>
+                <input type="date" id="historyDate">
+                <textarea id="historyPaste" rows="5" placeholder="Senzmox 50&#10;L-pred 10"></textarea>
+                <button class="btn-add" onclick="saveToHistory()">Save to History</button>
+            </div>
+
+            <div class="card">
+                <h2>2. Current Stock</h2>
+                <p><small>Paste what you have on the shelf right now.</small></p>
+                <textarea id="stockPaste" rows="5" placeholder="Senzmox 0&#10;L-pred 2"></textarea>
+            </div>
+
+            <button class="btn-calc" onclick="generateSmartIndent()">Calculate Next Indent</button>
+        </div>
+
+        <!-- 2. SUGGESTIONS -->
+        <div>
+            <div class="card">
+                <h2>Smart Suggestions</h2>
+                <div id="predictionResult">Waiting for data...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. BACKUP & RESTORE SECTION -->
+    <div class="card">
+        <h2>Backup & Restore (Safety First)</h2>
+        <p><small>Download your data once a week to keep it safe outside the browser.</small></p>
+        <button class="btn-backup" onclick="downloadBackup()">Download Data Backup (.txt)</button>
+        <hr>
+        <p><small>To restore data, paste the content of your backup file below and click Restore:</small></p>
+        <textarea id="restoreInput" rows="3" placeholder="Paste backup code here..."></textarea>
+        <button onclick="restoreBackup()" style="background:#17a2b8; color:white;">Restore from Backup</button>
+    </div>
+
+    <!-- 4. HISTORY RECORDS -->
+    <div class="card">
+        <h2>History Records</h2>
+        <table id="historyTable">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Medicine</th>
+                    <th>Qty</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div class="card danger-zone">
+        <h2 style="color: #dc3545;">Reset System</h2>
+        <button class="btn-del" onclick="resetAllData()">DELETE ALL SAVED DATA</button>
+    </div>
+
+    <script>
+        let pharmacyData = JSON.parse(localStorage.getItem('pharmacyData')) || [];
+        document.getElementById('historyDate').valueAsDate = new Date();
+
+        function parseText(text) {
+            const items = [];
+            const lines = text.split('\n');
+            lines.forEach(line => {
+                if (!line.trim()) return;
+                const parts = line.trim().split(/\s+/);
+                const qty = parseInt(parts.pop()); 
+                const name = parts.join(" ").toUpperCase(); 
+                if (name && !isNaN(qty)) items.push({ name, qty });
+            });
+            return items;
+        }
+
+        function saveToHistory() {
+            const text = document.getElementById('historyPaste').value;
+            const date = document.getElementById('historyDate').value;
+            if (!text || !date) return alert("Fill data first.");
+            
+            const newItems = parseText(text);
+            newItems.forEach(item => {
+                pharmacyData.push({ id: Date.now() + Math.random(), date, name: item.name, qty: item.qty });
+            });
+            updateStorage();
+            document.getElementById('historyPaste').value = "";
+            alert(`Saved ${newItems.length} items.`);
+        }
+
+        function updateStorage() {
+            localStorage.setItem('pharmacyData', JSON.stringify(pharmacyData));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const tbody = document.querySelector('#historyTable tbody');
+            tbody.innerHTML = "";
+            const sorted = [...pharmacyData].sort((a, b) => new Date(b.date) - new Date(a.date));
+            sorted.forEach(item => {
+                tbody.innerHTML += `<tr>
+                    <td>${item.date}</td>
+                    <td>${item.name}</td>
+                    <td>${item.qty}</td>
+                    <td><button class="btn-del" onclick="deleteItem(${item.id})">X</button></td>
+                </tr>`;
+            });
+        }
+
+        function deleteItem(id) {
+            if(confirm("Delete?")) {
+                pharmacyData = pharmacyData.filter(i => i.id !== id);
+                updateStorage();
+            }
+        }
+
+        function generateSmartIndent() {
+            const stockMap = new Map();
+            parseText(document.getElementById('stockPaste').value).forEach(i => stockMap.set(i.name, i.qty));
+            const res = document.getElementById('predictionResult');
+            res.innerHTML = "";
+            
+            if (!pharmacyData.length) return res.innerHTML = "No history found.";
+
+            const groups = {};
+            pharmacyData.forEach(i => {
+                if(!groups[i.name]) groups[i.name] = [];
+                groups[i.name].push(i.qty);
+            });
+
+            for (let med in groups) {
+                const lastOrders = groups[med].slice(-5);
+                const avg = Math.round(lastOrders.reduce((a,b)=>a+b,0) / lastOrders.length);
+                const stock = stockMap.get(med) || 0;
+                let order = Math.max(0, avg - stock);
+
+                let badge = stock === 0 ? `<span class="urgent">OUT</span> ` : (stock < avg*0.3 ? `<span class="low">LOW</span> ` : "");
+                res.innerHTML += `<div class="suggestion-item">${badge}<b>${med}</b>: Order <b>${order}</b> <br><small>Avg: ${avg}, Stock: ${stock}</small></div>`;
+            }
+        }
+
+        // --- BACKUP & RESTORE LOGIC ---
+        function downloadBackup() {
+            const dataStr = JSON.stringify(pharmacyData);
+            const blob = new Blob([dataStr], { type: "text/plain" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = "pharmacy_backup_" + new Date().toISOString().slice(0,10) + ".txt";
+            a.click();
+        }
+
+        function restoreBackup() {
+            const input = document.getElementById('restoreInput').value;
+            try {
+                const imported = JSON.parse(input);
+                if (Array.isArray(imported)) {
+                    pharmacyData = imported;
+                    updateStorage();
+                    document.getElementById('restoreInput').value = "";
+                    alert("Backup Restored Successfully!");
+                } else {
+                    alert("Invalid backup format.");
+                }
+            } catch(e) { alert("Error: Could not read backup code."); }
+        }
+
+        function resetAllData() {
+            if(confirm("Delete ALL history permanently?") && confirm("Are you REALLY sure?")) {
+                pharmacyData = [];
+                updateStorage();
+                alert("Data Cleared.");
+            }
+        }
+
+        renderHistory();
+    </script>
+</body>
+</html>
